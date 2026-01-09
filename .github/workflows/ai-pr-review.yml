@@ -1,0 +1,76 @@
+name: AI PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  ai_review:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build diff
+        run: |
+          git fetch origin "${{ github.base_ref }}" --depth=1
+          git diff "origin/${{ github.base_ref }}"...HEAD > diff.txt
+          head -c 120000 diff.txt > diff_limited.txt
+
+      - name: Ask OpenAI for review
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y jq
+
+          PROMPT="You are a senior engineer doing a PR review.
+          Provide:
+          1) High risk issues (bugs/security)
+          2) Medium issues (edge cases/performance)
+          3) Low issues (readability/naming)
+          4) Suggested tests
+          Be concise."
+
+          INPUT="PR title: ${{ github.event.pull_request.title }}
+
+          Diff:
+          $(cat diff_limited.txt)"
+
+          jq -n --arg prompt "$PROMPT" --arg input "$INPUT" '{
+            model: "gpt-5-mini",
+            reasoning: { effort: "none" },
+            text: { verbosity: "low" },
+            input: ($prompt + "\n\n" + $input)
+          }' > payload.json
+
+          curl -sS https://api.openai.com/v1/responses \
+            -H "Authorization: Bearer $OPENAI_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d @payload.json > response.json
+
+          jq -r '[.output[].content[]? | select(.type=="output_text") | .text] | join("\n")' response.json > review.txt
+          if [ ! -s review.txt ]; then echo "AI returned no text output."; cat response.json > review.txt; fi
+
+      - name: Comment on PR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BODY=$(python - << 'PY'
+import json
+text=open("review.txt","r",encoding="utf-8").read()
+md="## 🤖 AI Code Review\n\n"+text+"\n\n_Auto-generated. Please validate with a human reviewer._"
+print(json.dumps({"body": md}))
+PY
+)
+          curl -sS -X POST \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "$BODY" \
+            "https://api.github.com/repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments"
