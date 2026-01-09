@@ -1,0 +1,15 @@
+{
+  "common": {
+    "cancel": "Cancel",
+    "save": "Save"
+  },
+  "profile": {
+    "title": "Profile",
+    "nameLabel": "Name",
+    "successToast": "Profile saved successfully"
+  },
+  "errors": {
+    "required": "This field is required"
+  }
+}
+
