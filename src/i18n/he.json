@@ -1,0 +1,15 @@
+{
+  "common": {
+    "cancel": "ביטול",
+    "save": "שמירה"
+  },
+  "profile": {
+    "title": "פרופיל",
+    "nameLabel": "שם",
+    "successToast": "הפרופיל נשמר בהצלחה"
+  },
+  "errors": {
+    "required": "שדה חובה"
+  }
+}
+
